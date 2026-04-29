@@ -1,1 +1,934 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Space Collector</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { overflow: hidden; font-family: 'Segoe UI', Arial, sans-serif; background: #000; }
+        
+        /* HUD Overlay */
+        #hud {
+            position: absolute; top: 0; left: 0; width: 100%; padding: 20px;
+            display: flex; justify-content: space-between; pointer-events: none;
+            color: #fff; text-shadow: 0 0 10px #0ff;
+        }
+        .hud-panel { background: rgba(0, 20, 40, 0.7); padding: 15px 25px; border-radius: 10px; border: 1px solid #0ff; }
+        #score { font-size: 28px; font-weight: bold; color: #0ff; }
+        #timer { font-size: 28px; color: #ff0; }
+        
+        /* Health Bar */
+        #health-container {
+            position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
+            width: 300px; height: 25px; background: rgba(0,0,0,0.7); border-radius: 15px;
+            border: 2px solid #f00; overflow: hidden;
+        }
+        #health-bar {
+            width: 100%; height: 100%; background: linear-gradient(90deg, #f00, #ff0, #0f0);
+            transition: width 0.3s ease;
+        }
+        #health-text {
+            position: absolute; bottom: 60px; left: 50%; transform: translateX(-50%);
+            color: #fff; font-size: 18px; text-shadow: 0 0 5px #f00;
+        }
+        
+        /* Leaderboard Sidebar */
+        #leaderboard {
+            position: absolute; right: 0; top: 100px; width: 250px;
+            background: rgba(0, 20, 40, 0.8); padding: 20px; border-radius: 10px 0 0 10px;
+            border: 1px solid #0ff; color: #fff;
+        }
+        #leaderboard h3 { color: #0ff; margin-bottom: 15px; text-align: center; }
+        #leaderboard-list { list-style: none; }
+        #leaderboard-list li {
+            padding: 8px; border-bottom: 1px solid rgba(0,255,255,0.3);
+            display: flex; justify-content: space-between;
+        }
+        #leaderboard-list li:nth-child(1) { color: #ffd700; }
+        #leaderboard-list li:nth-child(2) { color: #c0c0c0; }
+        #leaderboard-list li:nth-child(3) { color: #cd7f32; }
+        
+        /* Game Over Screen */
+        #game-over {
+            display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.85); justify-content: center; align-items: center;
+            flex-direction: column; color: #fff; z-index: 100;
+        }
+        #game-over h1 { font-size: 60px; color: #f00; text-shadow: 0 0 20px #f00; margin-bottom: 20px; }
+        #game-over p { font-size: 30px; margin-bottom: 30px; }
+        #game-over input {
+            padding: 15px; font-size: 20px; border: 2px solid #0ff; border-radius: 5px;
+            background: rgba(0, 20, 40, 0.8); color: #fff; margin-bottom: 20px;
+        }
+        #submit-btn, #restart-btn {
+            padding: 15px 40px; font-size: 20px; border: none; border-radius: 5px;
+            cursor: pointer; margin: 10px; transition: all 0.3s;
+        }
+        #submit-btn { background: #0ff; color: #000; }
+        #submit-btn:hover { background: #fff; box-shadow: 0 0 20px #0ff; }
+        #restart-btn { background: #f00; color: #fff; }
+        #restart-btn:hover { background: #ff5555; box-shadow: 0 0 20px #f00; }
+        
+        /* Controls Info */
+        #controls {
+            position: absolute; bottom: 20px; left: 20px; color: rgba(255,255,255,0.7);
+            font-size: 14px; background: rgba(0,0,0,0.5); padding: 15px; border-radius: 5px;
+        }
+        
+        /* FPS Counter */
+        #fps-counter {
+            position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+            color: #0f0; font-size: 16px; background: rgba(0,0,0,0.5); padding: 5px 10px; border-radius: 5px;
+        }
+    </style>
+    
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Cannon.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
+    <!-- Stats.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/stats.js/r17/Stats.min.js"></script>
+    <!-- Supabase -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+    <!-- HUD -->
+    <div id="hud">
+        <div class="hud-panel">Score: <span id="score">0</span></div>
+        <div class="hud-panel">Time: <span id="timer">60</span>s</div>
+    </div>
+    
+    <!-- Health -->
+    <div id="health-text">Health: <span id="health-value">100</span>%</div>
+    <div id="health-container"><div id="health-bar"></div></div>
+    
+    <!-- Leaderboard -->
+    <div id="leaderboard">
+        <h3>🏆 Top Scores</h3>
+        <ul id="leaderboard-list">
+            <li>Loading...</li>
+        </ul>
+    </div>
+    
+    <!-- Controls -->
+    <div id="controls">
+        <strong>Controls:</strong><br>
+        W/↑ - Thrust Forward<br>
+        A/← - Yaw Left<br>
+        D/→ - Yaw Right<br>
+        Space - Shoot<br>
+        Mouse - Look Around
+    </div>
+    
+    <!-- FPS Counter -->
+    <div id="fps-counter">FPS: <span id="fps">0</span></div>
+    
+    <!-- Game Over Screen -->
+    <div id="game-over">
+        <h1>GAME OVER</h1>
+        <p>Final Score: <span id="final-score">0</span></p>
+        <input type="text" id="player-name" placeholder="Enter your name" maxlength="20">
+        <div>
+            <button id="submit-btn">Submit to Leaderboard</button>
+            <button id="restart-btn">Play Again</button>
+        </div>
+    </div>
 
+    <script>
+        // ============================================
+        // SUPABASE CONFIGURATION
+        // ============================================
+        // Replace with your Supabase project URL and anon key
+        const SUPABASE_URL = 'https://your-project.supabase.co';
+        const SUPABASE_KEY = 'your-anon-key';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+        // ============================================
+        // GAME STATE
+        // ============================================
+        let gameState = {
+            score: 0,
+            health: 100,
+            timeLeft: 60,
+            isPlaying: true,
+            gameOver: false
+        };
+
+        // ============================================
+        // THREE.JS SETUP
+        // ============================================
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x000510);
+        scene.fog = new THREE.FogExp2(0x000510, 0.002);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        document.body.appendChild(renderer.domElement);
+
+        // Stats for FPS
+        const stats = new Stats();
+        document.body.appendChild(stats.dom);
+
+        // ============================================
+        // CANNON.JS PHYSICS SETUP
+        // ============================================
+        const world = new CANNON.World();
+        world.gravity.set(0, 0, 0); // No gravity in space
+        world.broadphase = new CANNON.NaiveBroadphase();
+        world.solver.iterations = 10;
+
+        // Physics materials
+        const shipMaterial = new CANNON.Material('ship');
+        const asteroidMaterial = new CANNON.Material('asteroid');
+        const orbMaterial = new CANNON.Material('orb');
+
+        // Contact behaviors
+        const shipAsteroidContact = new CANNON.ContactMaterial(shipMaterial, asteroidMaterial, {
+            friction: 0.0,
+            restitution: 0.5
+        });
+        world.addContactMaterial(shipAsteroidContact);
+
+        // ============================================
+        // LIGHTING
+        // ============================================
+        const ambientLight = new THREE.AmbientLight(0x404040, 0.5);
+        scene.add(ambientLight);
+
+        const pointLight = new THREE.PointLight(0xffffff, 1, 500);
+        pointLight.position.set(0, 50, 0);
+        scene.add(pointLight);
+
+        // ============================================
+        // SPACESHIP (PLAYER)
+        // ============================================
+        function createSpaceship() {
+            // Visual mesh group
+            const shipGroup = new THREE.Group();
+
+            // Main body (cone)
+            const bodyGeo = new THREE.ConeGeometry(1, 3, 8);
+            const bodyMat = new THREE.MeshPhongMaterial({ color: 0x00ffff, shininess: 100 });
+            const body = new THREE.Mesh(bodyGeo, bodyMat);
+            body.rotation.x = Math.PI / 2;
+            shipGroup.add(body);
+
+            // Cockpit (sphere)
+            const cockpitGeo = new THREE.SphereGeometry(0.5, 16, 16);
+            const cockpitMat = new THREE.MeshPhongMaterial({ color: 0x0088ff, transparent: true, opacity: 0.7 });
+            const cockpit = new THREE.Mesh(cockpitGeo, cockpitMat);
+            cockpit.position.z = 0.5;
+            shipGroup.add(cockpit);
+
+            // Engine rings
+            const ringGeo = new THREE.TorusGeometry(0.8, 0.1, 8, 16);
+            const ringMat = new THREE.MeshPhongMaterial({ color: 0xff4400, emissive: 0xff2200 });
+            const ring = new THREE.Mesh(ringGeo, ringMat);
+            ring.position.z = -1.5;
+            shipGroup.add(ring);
+
+            scene.add(shipGroup);
+
+            // Physics body
+            const shipShape = new CANNON.Sphere(1.5);
+            const shipBody = new CANNON.Body({
+                mass: 10,
+                material: shipMaterial,
+                linearDamping: 0.1,
+                angularDamping: 0.5
+            });
+            shipBody.addShape(shipShape);
+            shipBody.position.set(0, 0, 0);
+            world.addBody(shipBody);
+
+            return { mesh: shipGroup, body: shipBody };
+        }
+
+        const spaceship = createSpaceship();
+
+        // ============================================
+        // PARTICLE SYSTEMS
+        // ============================================
+        const particles = [];
+
+        function createParticle(position, color, velocity, life = 1) {
+            const geo = new THREE.BoxGeometry(0.2, 0.2, 0.2);
+            const mat = new THREE.MeshBasicMaterial({ color: color, transparent: true });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.position.copy(position);
+            scene.add(mesh);
+
+            particles.push({
+                mesh: mesh,
+                velocity: velocity || new THREE.Vector3(),
+                life: life,
+                maxLife: life
+            });
+        }
+
+        function updateParticles(delta) {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= delta;
+                p.mesh.position.add(p.velocity.clone().multiplyScalar(delta));
+                p.mesh.material.opacity = p.life / p.maxLife;
+
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    p.mesh.geometry.dispose();
+                    p.mesh.material.dispose();
+                    particles.splice(i, 1);
+                }
+            }
+        }
+
+        function createEngineThrust() {
+            const pos = spaceship.mesh.position.clone();
+            pos.z -= 1.5;
+            for (let i = 0; i < 3; i++) {
+                const vel = new THREE.Vector3(
+                    (Math.random() - 0.5) * 2,
+                    (Math.random() - 0.5) * 2,
+                    -5 - Math.random() * 5
+                );
+                createParticle(pos, 0xff4400, vel, 0.5);
+            }
+        }
+
+        function createOrbCollectionEffect(position) {
+            for (let i = 0; i < 20; i++) {
+                const vel = new THREE.Vector3(
+                    (Math.random() - 0.5) * 10,
+                    (Math.random() - 0.5) * 10,
+                    (Math.random() - 0.5) * 10
+                );
+                createParticle(position, 0x00ff00, vel, 1);
+            }
+        }
+
+        function createExplosion(position) {
+            for (let i = 0; i < 30; i++) {
+                const vel = new THREE.Vector3(
+                    (Math.random() - 0.5) * 15,
+                    (Math.random() - 0.5) * 15,
+                    (Math.random() - 0.5) * 15
+                );
+                createParticle(position, 0xffaa00, vel, 1.5);
+            }
+        }
+
+        // ============================================
+        // ASTEROIDS (OBJECT POOLING)
+        // ============================================
+        const asteroidPool = [];
+        const activeAsteroids = [];
+        const ASTEROID_POOL_SIZE = 30;
+
+        function createAsteroidMesh(size) {
+            const geo = new THREE.IcosahedronGeometry(size, 1);
+            const mat = new THREE.MeshPhongMaterial({ 
+                color: 0x666666, 
+                flatShading: true,
+                shininess: 10
+            });
+            const mesh = new THREE.Mesh(geo, mat);
+            return mesh;
+        }
+
+        function createAsteroidBody(size, position) {
+            const shape = new CANNON.Sphere(size);
+            const body = new CANNON.Body({
+                mass: 50,
+                material: asteroidMaterial,
+                linearDamping: 0.0,
+                angularDamping: 0.0
+            });
+            body.addShape(shape);
+            body.position.copy(position);
+            
+            // Random velocity toward center area
+            const direction = new CANNON.Vec3(
+                (Math.random() - 0.5) * 20,
+                (Math.random() - 0.5) * 20,
+                (Math.random() - 0.5) * 20
+            );
+            body.velocity = direction;
+            body.angularVelocity.set(
+                (Math.random() - 0.5) * 5,
+                (Math.random() - 0.5) * 5,
+                (Math.random() - 0.5) * 5
+            );
+
+            return body;
+        }
+
+        function initAsteroidPool() {
+            for (let i = 0; i < ASTEROID_POOL_SIZE; i++) {
+                const size = 2 + Math.random() * 4;
+                const mesh = createAsteroidMesh(size);
+                mesh.visible = false;
+                scene.add(mesh);
+
+                const position = new CANNON.Vec3(
+                    (Math.random() - 0.5) * 200,
+                    (Math.random() - 0.5) * 200,
+                    (Math.random() - 0.5) * 200 - 50
+                );
+                const body = createAsteroidBody(size, position);
+                body.sleep();
+
+                asteroidPool.push({ mesh, body, size, active: false });
+            }
+        }
+
+        function spawnAsteroid() {
+            const inactive = asteroidPool.find(a => !a.active);
+            if (!inactive) return;
+
+            inactive.active = true;
+            inactive.mesh.visible = true;
+            inactive.body.wakeUp();
+
+            // Spawn at random position away from player
+            const angle = Math.random() * Math.PI * 2;
+            const distance = 80 + Math.random() * 40;
+            inactive.body.position.set(
+                Math.cos(angle) * distance,
+                Math.sin(angle) * distance,
+                spaceship.body.position.z - 50 - Math.random() * 30
+            );
+
+            // Velocity toward player area
+            const targetDir = new CANNON.Vec3(
+                spaceship.body.position.x - inactive.body.position.x,
+                spaceship.body.position.y - inactive.body.position.y,
+                spaceship.body.position.z - inactive.body.position.z
+            );
+            targetDir.normalize();
+            targetDir.scale(15 + Math.random() * 10, inactive.body.velocity);
+
+            activeAsteroids.push(inactive);
+        }
+
+        function updateAsteroids() {
+            for (let i = activeAsteroids.length - 1; i >= 0; i--) {
+                const asteroid = activeAsteroids[i];
+                
+                // Sync visual with physics
+                asteroid.mesh.position.copy(asteroid.body.position);
+                asteroid.mesh.quaternion.copy(asteroid.body.quaternion);
+
+                // Deactivate if too far
+                const dist = asteroid.body.position.distanceTo(spaceship.body.position);
+                if (dist > 200) {
+                    asteroid.mesh.visible = false;
+                    asteroid.body.sleep();
+                    asteroid.active = false;
+                    activeAsteroids.splice(i, 1);
+                }
+            }
+        }
+
+        initAsteroidPool();
+
+        // ============================================
+        // ENERGY ORBS
+        // ============================================
+        const orbs = [];
+
+        function createOrb() {
+            const geo = new THREE.OctahedronGeometry(1, 0);
+            const mat = new THREE.MeshPhongMaterial({ 
+                color: 0x00ff00, 
+                emissive: 0x00ff00,
+                emissiveIntensity: 0.5,
+                shininess: 100
+            });
+            const mesh = new THREE.Mesh(geo, mat);
+
+            // Random position in a ring around player
+            const angle = Math.random() * Math.PI * 2;
+            const distance = 30 + Math.random() * 40;
+            mesh.position.set(
+                spaceship.body.position.x + Math.cos(angle) * distance,
+                spaceship.body.position.y + Math.sin(angle) * distance,
+                spaceship.body.position.z + (Math.random() - 0.5) * 40
+            );
+
+            // Point light for glow effect
+            const light = new THREE.PointLight(0x00ff00, 1, 20);
+            mesh.add(light);
+
+            scene.add(mesh);
+            orbs.push({ mesh, collected: false });
+        }
+
+        function updateOrbs() {
+            for (let i = orbs.length - 1; i >= 0; i--) {
+                const orb = orbs[i];
+                if (orb.collected) continue;
+
+                // Rotate animation
+                orb.mesh.rotation.y += 0.02;
+                orb.mesh.rotation.z += 0.01;
+
+                // Check collision with player
+                const dist = orb.mesh.position.distanceTo(spaceship.mesh.position);
+                if (dist < 3) {
+                    // Collect orb
+                    orb.collected = true;
+                    createOrbCollectionEffect(orb.mesh.position);
+                    scene.remove(orb.mesh);
+                    orb.mesh.geometry.dispose();
+                    orb.mesh.material.dispose();
+                    orbs.splice(i, 1);
+                    
+                    gameState.score += 10;
+                    updateHUD();
+                }
+            }
+        }
+
+        // ============================================
+        // PROJECTILES
+        // ============================================
+        const projectiles = [];
+
+        function shootProjectile() {
+            const geo = new THREE.SphereGeometry(0.3, 8, 8);
+            const mat = new THREE.MeshBasicMaterial({ color: 0xff0000 });
+            const mesh = new THREE.Mesh(geo, mat);
+
+            // Start at ship position
+            mesh.position.copy(spaceship.mesh.position);
+            
+            // Get forward direction from ship rotation
+            const forward = new THREE.Vector3(0, 0, 1);
+            forward.applyQuaternion(spaceship.mesh.quaternion);
+            mesh.position.add(forward.clone().multiplyScalar(2));
+
+            scene.add(mesh);
+
+            // Physics body
+            const shape = new CANNON.Sphere(0.3);
+            const body = new CANNON.Body({
+                mass: 1,
+                material: shipMaterial
+            });
+            body.addShape(shape);
+            body.position.copy(mesh.position);
+            
+            // Velocity in forward direction
+            const velocity = forward.multiplyScalar(100);
+            body.velocity.set(velocity.x, velocity.y, velocity.z);
+
+            world.addBody(body);
+            projectiles.push({ mesh, body, life: 3 });
+        }
+
+        function updateProjectiles(delta) {
+            for (let i = projectiles.length - 1; i >= 0; i--) {
+                const proj = projectiles[i];
+                proj.life -= delta;
+
+                // Sync visual with physics
+                proj.mesh.position.copy(proj.body.position);
+
+                // Check collisions with asteroids
+                for (let j = activeAsteroids.length - 1; j >= 0; j--) {
+                    const asteroid = activeAsteroids[j];
+                    const dist = proj.body.position.distanceTo(asteroid.body.position);
+                    
+                    if (dist < asteroid.size + 0.5) {
+                        // Hit! Destroy asteroid
+                        createExplosion(asteroid.body.position);
+                        
+                        // Reset asteroid
+                        asteroid.mesh.visible = false;
+                        asteroid.body.sleep();
+                        asteroid.active = false;
+                        activeAsteroids.splice(j, 1);
+                        
+                        gameState.score += 25;
+                        updateHUD();
+                        break;
+                    }
+                }
+
+                if (proj.life <= 0) {
+                    scene.remove(proj.mesh);
+                    proj.mesh.geometry.dispose();
+                    proj.mesh.material.dispose();
+                    world.removeBody(proj.body);
+                    projectiles.splice(i, 1);
+                }
+            }
+        }
+
+        // ============================================
+        // INPUT HANDLING
+        // ============================================
+        const keys = {};
+        let mouseLocked = false;
+        let yaw = 0;
+        let pitch = 0;
+
+        document.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+            if (e.code === 'Space' && gameState.isPlaying) {
+                shootProjectile();
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+        });
+
+        document.addEventListener('click', () => {
+            if (!mouseLocked && gameState.isPlaying) {
+                renderer.domElement.requestPointerLock();
+            }
+        });
+
+        document.addEventListener('pointerlockchange', () => {
+            mouseLocked = document.pointerLockElement === renderer.domElement;
+        });
+
+        document.addEventListener('mousemove', (e) => {
+            if (mouseLocked && gameState.isPlaying) {
+                yaw -= e.movementX * 0.002;
+                pitch -= e.movementY * 0.002;
+                pitch = Math.max(-Math.PI / 3, Math.min(Math.PI / 3, pitch));
+            }
+        });
+
+        // ============================================
+        // CAMERA FOLLOW
+        // ============================================
+        function updateCamera() {
+            // Camera follows behind ship
+            const offset = new THREE.Vector3(0, 3, -8);
+            offset.applyQuaternion(spaceship.mesh.quaternion);
+            const targetPos = spaceship.mesh.position.clone().add(offset);
+            
+            camera.position.lerp(targetPos, 0.1);
+            
+            // Look slightly ahead of ship
+            const lookAt = new THREE.Vector3(0, 0, 10);
+            lookAt.applyQuaternion(spaceship.mesh.quaternion);
+            lookAt.add(spaceship.mesh.position);
+            camera.lookAt(lookAt);
+        }
+
+        // ============================================
+        // SHIP MOVEMENT
+        // ============================================
+        function updateShipMovement(delta) {
+            const thrustForce = 50;
+            const rotationSpeed = 2;
+
+            // Apply thrust (W/Up)
+            if (keys['KeyW'] || keys['ArrowUp']) {
+                const forward = new CANNON.Vec3(0, 0, 1);
+                const rotated = spaceship.body.quaternion.vmult(forward);
+                spaceship.body.applyForce(rotated.scale(thrustForce), spaceship.body.position);
+                createEngineThrust();
+            }
+
+            // Yaw rotation (A/D or Left/Right)
+            if (keys['KeyA'] || keys['ArrowLeft']) {
+                const rotQuat = new CANNON.Quaternion();
+                rotQuat.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), rotationSpeed * delta);
+                spaceship.body.quaternion = rotQuat.mult(spaceship.body.quaternion);
+            }
+            if (keys['KeyD'] || keys['ArrowRight']) {
+                const rotQuat = new CANNON.Quaternion();
+                rotQuat.setFromAxisAngle(new CANNON.Vec3(0, -1, 0), rotationSpeed * delta);
+                spaceship.body.quaternion = rotQuat.mult(spaceship.body.quaternion);
+            }
+
+            // Apply mouse rotation
+            const yawQuat = new CANNON.Quaternion();
+            yawQuat.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), yaw);
+            const pitchQuat = new CANNON.Quaternion();
+            pitchQuat.setFromAxisAngle(new CANNON.Vec3(1, 0, 0), pitch);
+            
+            spaceship.body.quaternion = yawQuat.mult(pitchQuat);
+
+            // Sync visual mesh with physics body
+            spaceship.mesh.position.copy(spaceship.body.position);
+            spaceship.mesh.quaternion.copy(spaceship.body.quaternion);
+
+            // Reset rotation values after applying
+            yaw = 0;
+            pitch = 0;
+        }
+
+        // ============================================
+        // COLLISION DETECTION
+        // ============================================
+        function checkCollisions() {
+            // Ship vs Asteroids
+            for (const asteroid of activeAsteroids) {
+                const dist = spaceship.body.position.distanceTo(asteroid.body.position);
+                if (dist < asteroid.size + 1.5) {
+                    // Collision! Reduce health
+                    gameState.health -= 20;
+                    updateHUD();
+                    
+                    // Push asteroid away
+                    const pushDir = asteroid.body.position.vsub(spaceship.body.position);
+                    pushDir.normalize();
+                    asteroid.body.velocity = asteroid.body.velocity.vadd(pushDir.scale(30));
+                    
+                    // Push ship away
+                    const shipPush = pushDir.negate();
+                    spaceship.body.velocity = spaceship.body.velocity.vadd(shipPush.scale(20));
+
+                    // Remove asteroid
+                    asteroid.mesh.visible = false;
+                    asteroid.body.sleep();
+                    asteroid.active = false;
+                    const idx = activeAsteroids.indexOf(asteroid);
+                    if (idx > -1) activeAsteroids.splice(idx, 1);
+
+                    createExplosion(asteroid.body.position);
+
+                    if (gameState.health <= 0) {
+                        endGame();
+                    }
+                    break; // Only one collision per frame
+                }
+            }
+        }
+
+        // ============================================
+        // UI FUNCTIONS
+        // ============================================
+        function updateHUD() {
+            document.getElementById('score').textContent = gameState.score;
+            document.getElementById('timer').textContent = Math.ceil(gameState.timeLeft);
+            document.getElementById('health-value').textContent = gameState.health;
+            document.getElementById('health-bar').style.width = gameState.health + '%';
+        }
+
+        function endGame() {
+            gameState.isPlaying = false;
+            gameState.gameOver = true;
+            document.exitPointerLock();
+            document.getElementById('game-over').style.display = 'flex';
+            document.getElementById('final-score').textContent = gameState.score;
+        }
+
+        function restartGame() {
+            // Reset game state
+            gameState = {
+                score: 0,
+                health: 100,
+                timeLeft: 60,
+                isPlaying: true,
+                gameOver: false
+            };
+
+            // Reset ship position
+            spaceship.body.position.set(0, 0, 0);
+            spaceship.body.velocity.set(0, 0, 0);
+            spaceship.body.angularVelocity.set(0, 0, 0);
+            spaceship.body.quaternion.set(0, 0, 0, 1);
+
+            // Clear orbs
+            for (const orb of orbs) {
+                scene.remove(orb.mesh);
+            }
+            orbs.length = 0;
+
+            // Clear projectiles
+            for (const proj of projectiles) {
+                scene.remove(proj.mesh);
+                world.removeBody(proj.body);
+            }
+            projectiles.length = 0;
+
+            // Reset asteroids
+            for (const asteroid of activeAsteroids) {
+                asteroid.mesh.visible = false;
+                asteroid.body.sleep();
+                asteroid.active = false;
+            }
+            activeAsteroids.length = 0;
+
+            // Hide game over screen
+            document.getElementById('game-over').style.display = 'none';
+            updateHUD();
+
+            // Request pointer lock
+            renderer.domElement.requestPointerLock();
+        }
+
+        // ============================================
+        // LEADERBOARD FUNCTIONS
+        // ============================================
+        async function fetchLeaderboard() {
+            try {
+                const { data, error } = await supabase
+                    .from('leaderboard')
+                    .select('player_name, score, timestamp')
+                    .order('score', { ascending: false })
+                    .limit(5);
+
+                if (error) throw error;
+
+                const list = document.getElementById('leaderboard-list');
+                list.innerHTML = '';
+
+                if (data && data.length > 0) {
+                    data.forEach((entry, index) => {
+                        const li = document.createElement('li');
+                        li.innerHTML = `
+                            <span>#${index + 1} ${entry.player_name}</span>
+                            <span>${entry.score}</span>
+                        `;
+                        list.appendChild(li);
+                    });
+                } else {
+                    list.innerHTML = '<li>No scores yet</li>';
+                }
+            } catch (err) {
+                console.log('Leaderboard fetch error:', err.message);
+                document.getElementById('leaderboard-list').innerHTML = '<li>Offline mode</li>';
+            }
+        }
+
+        async function submitScore(playerName, score) {
+            try {
+                const { data, error } = await supabase
+                    .from('leaderboard')
+                    .insert([{ player_name: playerName, score: score, timestamp: new Date().toISOString() }]);
+
+                if (error) throw error;
+                
+                alert('Score submitted successfully!');
+                fetchLeaderboard();
+            } catch (err) {
+                console.log('Score submit error:', err.message);
+                alert('Failed to submit score. Make sure Supabase is configured.');
+            }
+        }
+
+        // Event listeners for buttons
+        document.getElementById('submit-btn').addEventListener('click', () => {
+            const playerName = document.getElementById('player-name').value.trim() || 'Anonymous';
+            submitScore(playerName, gameState.score);
+        });
+
+        document.getElementById('restart-btn').addEventListener('click', restartGame);
+
+        // ============================================
+        // STARFIELD BACKGROUND
+        // ============================================
+        function createStarfield() {
+            const starsGeo = new THREE.BufferGeometry();
+            const starCount = 2000;
+            const positions = new Float32Array(starCount * 3);
+
+            for (let i = 0; i < starCount * 3; i += 3) {
+                positions[i] = (Math.random() - 0.5) * 1000;
+                positions[i + 1] = (Math.random() - 0.5) * 1000;
+                positions[i + 2] = (Math.random() - 0.5) * 1000 - 200;
+            }
+
+            starsGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            const starsMat = new THREE.PointsMaterial({ color: 0xffffff, size: 1 });
+            const stars = new THREE.Points(starsGeo, starsMat);
+            scene.add(stars);
+        }
+
+        createStarfield();
+
+        // ============================================
+        // GAME LOOP
+        // ============================================
+        const clock = new THREE.Clock();
+        let asteroidSpawnTimer = 0;
+        let orbSpawnTimer = 0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const delta = Math.min(clock.getDelta(), 0.1); // Cap delta to prevent jumps
+
+            stats.begin();
+
+            if (gameState.isPlaying) {
+                // Update timer
+                gameState.timeLeft -= delta;
+                if (gameState.timeLeft <= 0) {
+                    gameState.timeLeft = 0;
+                    endGame();
+                }
+                updateHUD();
+
+                // Update physics
+                world.step(1 / 60, delta, 3);
+
+                // Update game objects
+                updateShipMovement(delta);
+                updateCamera();
+                updateAsteroids();
+                updateOrbs();
+                updateProjectiles(delta);
+                updateParticles(delta);
+                checkCollisions();
+
+                // Spawn asteroids periodically
+                asteroidSpawnTimer += delta;
+                if (asteroidSpawnTimer > 1) {
+                    spawnAsteroid();
+                    asteroidSpawnTimer = 0;
+                }
+
+                // Spawn orbs periodically
+                orbSpawnTimer += delta;
+                if (orbSpawnTimer > 2) {
+                    createOrb();
+                    orbSpawnTimer = 0;
+                }
+            }
+
+            stats.end();
+            
+            // Update FPS display
+            document.getElementById('fps').textContent = Math.round(1 / delta);
+
+            renderer.render(scene, camera);
+        }
+
+        // ============================================
+        // INITIALIZATION
+        // ============================================
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Initial spawn
+        for (let i = 0; i < 5; i++) {
+            createOrb();
+        }
+
+        // Fetch leaderboard on load
+        fetchLeaderboard();
+
+        // Start game loop
+        animate();
+
+        console.log('🚀 3D Space Collector initialized!');
+        console.log('Note: Configure Supabase URL and Key for leaderboard functionality.');
+    </script>
+</body>
+</html>
